@@ -1,16 +1,142 @@
-# React + Vite
+# HabitIQ – Full-Stack Habit Tracker
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+HabitIQ is a full-stack web application designed to help users build better routines, track daily habits, and monitor their progress through an interactive dashboard.
 
-Currently, two official plugins are available:
+## Features
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- **User Authentication:** Secure registration and login using JWT authentication.
+- **Habit Management:** Create, edit, archive, and delete personal habits.
+- **Daily Tracking:** Mark habits as completed or incomplete.
+- **Dashboard:** View daily habits and completion progress.
+- **Weekly Overview:** Monitor habit completion across a week.
+- **Insights:** View completion trends, category-wise progress, and habit performance.
+- **Statistics:** Explore habit consistency and completion history.
+- **Responsive UI:** Clean interface with dashboard navigation and theme support.
 
-## React Compiler
+## Technology Stack
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+**Frontend**
+- React.js
+- Vite
+- Tailwind CSS
+- Axios
+- Recharts
+- React Router
 
-## Expanding the ESLint configuration
+**Backend**
+- Node.js
+- Express.js
+- MongoDB
+- Mongoose
+- JWT Authentication
+- bcryptjs
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Project Structure
+
+```text
+HabitIQ/
+├── public/
+├── src/
+│   ├── api/
+│   ├── assets/
+│   ├── components/
+│   ├── context/
+│   ├── pages/
+│   └── utils/
+├── server/
+│   ├── config/
+│   ├── controllers/
+│   ├── middleware/
+│   ├── models/
+│   ├── routes/
+│   └── server.js
+├── .env.example
+├── .gitignore
+├── package.json
+└── README.md
+```
+
+## Installation and Setup
+
+### 1. Clone the repository
+
+```bash
+git clone YOUR_REPOSITORY_URL
+cd HabitIQ
+```
+
+### 2. Install frontend dependencies
+
+```bash
+npm install
+```
+
+### 3. Install backend dependencies
+
+```bash
+cd server
+npm install
+```
+
+### 4. Configure environment variables
+
+Create a `.env` file inside the `server` directory:
+
+```env
+PORT=8000
+MONGO_URI=your_mongodb_connection_string
+JWT_SECRET=your_secret_key
+CLIENT_URL=http://localhost:5173
+```
+
+Use your own credentials. Never commit `.env` files or database secrets.
+
+### 5. Start the backend
+
+From the `server` directory:
+
+```bash
+npm run dev
+```
+
+### 6. Start the frontend
+
+Open another terminal in the project root:
+
+```bash
+npm run dev
+```
+
+Open the local URL displayed by Vite, usually:
+
+`http://localhost:5173`
+
+## API Overview
+
+| Module | Endpoint | Method |
+|---|---|---|
+| Authentication | `/api/auth/register` | POST |
+| Authentication | `/api/auth/login` | POST |
+| Habits | `/api/habits` | GET, POST |
+| Habits | `/api/habits/:id` | PUT, DELETE |
+| Daily Logs | `/api/logs/today` | GET |
+| Daily Logs | `/api/logs/range` | GET |
+| Daily Logs | `/api/logs` | POST, DELETE |
+
+Protected endpoints require JWT authentication.
+
+## Build
+
+To create a production frontend build:
+
+```bash
+npm run build
+```
+
+## Development Note
+
+AI-assisted development tools were used for selected coding, debugging, and implementation tasks. The application was integrated and tested during development.
+
+---
+
+**HabitIQ – Build better habits, one day at a time.**
