@@ -1,103 +1,170 @@
+
 import { useEffect, useMemo, useState } from "react";
-import { format, parseISO, subDays } from "date-fns";
+import { format, subDays } from "date-fns";
 import api from "../api/axios.js";
 import HabitStatsCard from "../components/HabitStatsCard.jsx";
 import WeeklyBarChart from "../components/WeeklyBarChart.jsx";
 import MonthlyBarChart from "../components/MonthlyBarChart.jsx";
 import CategoryPieChart from "../components/CategoryPieChart.jsx";
-import AIChat from "../components/AIChat.jsx";
 import LoadingSpinner from "../components/LoadingSpinner.jsx";
 import { Trophy, Flame, TrendingDown } from "lucide-react";
 
 export default function Stats() {
-  const [stats, setStats] = useState(null);
   const [habits, setHabits] = useState([]);
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    (async () => {
-      setLoading(true);
+    const loadStats = async () => {
       try {
-        const [statsRes, habitsRes] = await Promise.all([
-          api.get("/logs/stats"),
-          api.get("/habits"),
-        ]);
-        setStats(statsRes.data);
-        setHabits(habitsRes.data);
         const end = new Date();
         const start = subDays(end, 29);
-        const rangeRes = await api.get("/logs/range", {
-          params: {
-            start: format(start, "yyyy-MM-dd"),
-            end: format(end, "yyyy-MM-dd"),
-          },
-        });
-        setLogs(rangeRes.data);
+
+        const [habitsRes, logsRes] = await Promise.all([
+          api.get("/habits"),
+          api.get("/logs/range", {
+            params: {
+              start: format(start, "yyyy-MM-dd"),
+              end: format(end, "yyyy-MM-dd"),
+            },
+          }),
+        ]);
+
+        setHabits(habitsRes.data || []);
+        setLogs(logsRes.data || []);
+      } catch (err) {
+        console.error("Statistics loading failed:", err);
+        setError("Unable to load statistics. Please refresh the page.");
       } finally {
         setLoading(false);
       }
-    })();
+    };
+
+    loadStats();
   }, []);
 
-  const monthly = useMemo(() => {
-    const end = new Date();
-    const byDate = {};
-    for (let i = 29; i >= 0; i--) {
-      const d = subDays(end, i);
-      const key = format(d, "yyyy-MM-dd");
-      byDate[key] = 0;
-    }
-    for (const l of logs) {
-      if (byDate[l.completedDate] !== undefined)
-        byDate[l.completedDate] += 1;
-    }
-    return Object.entries(byDate).map(([k, v]) => ({
-      label: format(parseISO(k), "MMM d"),
-      count: v,
-    }));
-  }, [logs]);
+  const activeHabits = habits.filter((h) => !h.isArchived);
+
+  const stats = useMemo(() => {
+    return activeHabits.map((habit) => {
+      const completed = logs.filter(
+        (log) => String(log.habitId || log.habit) === String(habit._id)
+      );
+
+      const dates = [...new Set(completed.map((log) => log.completedDate))].sort();
+
+      let currentStreak = 0;
+      let longestStreak = 0;
+      let streak = 0;
+      let previous = null;
+
+      dates.forEach((date) => {
+        const current = new Date(`${date}T00:00:00`);
+        if (previous) {
+          const difference = Math.round(
+            (current - previous) / 86400000
+          );
+          streak = difference === 1 ? streak + 1 : 1;
+        } else {
+          streak = 1;
+        }
+        longestStreak = Math.max(longestStreak, streak);
+        previous = current;
+      });
+
+      const today = format(new Date(), "yyyy-MM-dd");
+      const yesterday = format(subDays(new Date(), 1), "yyyy-MM-dd");
+
+      if (dates.includes(today) || dates.includes(yesterday)) {
+        currentStreak = 1;
+        for (let i = 1; i < dates.length; i++) {
+          const a = new Date(`${dates[i - 1]}T00:00:00`);
+          const b = new Date(`${dates[i]}T00:00:00`);
+          if (Math.round((b - a) / 86400000) === 1) currentStreak++;
+          else currentStreak = 1;
+        }
+      }
+
+      return {
+        habitId: habit._id,
+        name: habit.name,
+        icon: habit.icon || "🎯",
+        color: habit.color || "#6366f1",
+        category: habit.category || "Personal",
+        currentStreak,
+        longestStreak,
+        completions30d: completed.length,
+      };
+    });
+  }, [activeHabits, logs]);
 
   const weekly = useMemo(() => {
-    const end = new Date();
-    const out = [];
-    for (let i = 6; i >= 0; i--) {
-      const d = subDays(end, i);
-      const key = format(d, "yyyy-MM-dd");
-      const count = logs.filter((l) => l.completedDate === key).length;
-      out.push({ label: format(d, "EEE"), count });
-    }
-    return out;
+    return Array.from({ length: 7 }, (_, index) => {
+      const date = subDays(new Date(), 6 - index);
+      const key = format(date, "yyyy-MM-dd");
+
+      return {
+        label: format(date, "EEE"),
+        count: logs.filter((l) => l.completedDate === key).length,
+      };
+    });
+  }, [logs]);
+
+  const monthly = useMemo(() => {
+    return Array.from({ length: 30 }, (_, index) => {
+      const date = subDays(new Date(), 29 - index);
+      const key = format(date, "yyyy-MM-dd");
+
+      return {
+        label: format(date, "MMM d"),
+        count: logs.filter((l) => l.completedDate === key).length,
+      };
+    });
   }, [logs]);
 
   const categoryData = useMemo(() => {
-    if (!stats) return [];
-    const map = {};
-    for (const h of habits) map[h._id] = h.category;
     const counts = {};
-    for (const l of logs) {
-      const cat = map[l.habitId];
-      if (!cat) continue;
-      counts[cat] = (counts[cat] || 0) + 1;
-    }
-    return Object.entries(counts).map(([name, value]) => ({ name, value }));
-  }, [stats, logs, habits]);
+    logs.forEach((log) => {
+      const habit = activeHabits.find(
+        (h) => String(h._id) === String(log.habitId || log.habit)
+      );
+      if (habit) {
+        const category = habit.category || "Personal";
+        counts[category] = (counts[category] || 0) + 1;
+      }
+    });
+    return Object.entries(counts).map(([name, value]) => ({
+      name,
+      value,
+    }));
+  }, [logs, activeHabits]);
 
-  if (loading || !stats) return <LoadingSpinner full />;
+  if (loading) return <LoadingSpinner full />;
 
-  const sortedByStreak = [...stats.perHabit].sort(
+  if (error) {
+    return (
+      <div className="card p-8 text-center">
+        <p className="text-rose-500">{error}</p>
+      </div>
+    );
+  }
+
+  const best = [...stats].sort(
     (a, b) => b.currentStreak - a.currentStreak
-  );
-  const best = sortedByStreak[0];
-  const sortedByComp = [...stats.perHabit].sort(
-    (a, b) => b.completions30d - a.completions30d
-  );
-  const longestLongest = [...stats.perHabit].sort(
+  )[0];
+
+  const longest = [...stats].sort(
     (a, b) => b.longestStreak - a.longestStreak
   )[0];
-  const worst = [...stats.perHabit]
+
+  const worst = [...stats]
     .filter((s) => s.completions30d < 30)
     .sort((a, b) => a.completions30d - b.completions30d)[0];
+
+  const sorted = [...stats].sort(
+    (a, b) => b.completions30d - a.completions30d
+  );
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -106,16 +173,16 @@ export default function Stats() {
           Statistics
         </h1>
         <p className="text-sm text-muted mt-0.5">
-          Deep insights from your habit data.
+          Insights from your habit data.
         </p>
       </div>
 
-      {stats.perHabit.length === 0 ? (
+      {stats.length === 0 ? (
         <div className="card p-10 text-center">
           <div className="text-5xl mb-3">📊</div>
           <div className="font-medium">No data yet</div>
           <div className="text-sm text-muted mt-1">
-            Create a habit and check it off a few times to unlock statistics.
+            Create a habit and check it off to unlock statistics.
           </div>
         </div>
       ) : (
@@ -123,59 +190,45 @@ export default function Stats() {
           <div className="grid md:grid-cols-3 gap-4">
             {best && (
               <div className="card p-5">
-                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                  <Flame size={14} className="text-orange-500" />
+                <div className="text-xs font-semibold uppercase text-emerald-500">
+                  <Flame size={14} className="inline mr-2" />
                   Best streak
                 </div>
-                <div className="mt-2 flex items-center gap-3">
-                  <span className="text-3xl">{best.icon}</span>
-                  <div>
-                    <div className="font-semibold">
-                      {best.name}
-                    </div>
-                    <div className="text-sm text-muted">
-                      {best.currentStreak} day
-                      {best.currentStreak === 1 ? "" : "s"} running
-                    </div>
-                  </div>
+                <div className="mt-2 text-xl font-semibold">
+                  {best.icon} {best.name}
+                </div>
+                <div className="text-sm text-muted">
+                  {best.currentStreak} days running
                 </div>
               </div>
             )}
-            {longestLongest && (
+
+            {longest && (
               <div className="card p-5">
-                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                  <Trophy size={14} className="text-amber-500" />
+                <div className="text-xs font-semibold uppercase text-amber-500">
+                  <Trophy size={14} className="inline mr-2" />
                   Longest ever
                 </div>
-                <div className="mt-2 flex items-center gap-3">
-                  <span className="text-3xl">{longestLongest.icon}</span>
-                  <div>
-                    <div className="font-semibold">
-                      {longestLongest.name}
-                    </div>
-                    <div className="text-sm text-muted">
-                      {longestLongest.longestStreak} day record
-                    </div>
-                  </div>
+                <div className="mt-2 text-xl font-semibold">
+                  {longest.icon} {longest.name}
+                </div>
+                <div className="text-sm text-muted">
+                  {longest.longestStreak} day record
                 </div>
               </div>
             )}
+
             {worst && (
               <div className="card p-5">
-                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-rose-600 dark:text-rose-400">
-                  <TrendingDown size={14} className="text-rose-500" />
+                <div className="text-xs font-semibold uppercase text-rose-500">
+                  <TrendingDown size={14} className="inline mr-2" />
                   Needs attention
                 </div>
-                <div className="mt-2 flex items-center gap-3">
-                  <span className="text-3xl">{worst.icon}</span>
-                  <div>
-                    <div className="font-semibold">
-                      {worst.name}
-                    </div>
-                    <div className="text-sm text-muted">
-                      {worst.completions30d}/30 in the last 30 days
-                    </div>
-                  </div>
+                <div className="mt-2 text-xl font-semibold">
+                  {worst.icon} {worst.name}
+                </div>
+                <div className="text-sm text-muted">
+                  {worst.completions30d}/30 completions
                 </div>
               </div>
             )}
@@ -186,29 +239,30 @@ export default function Stats() {
             <MonthlyBarChart data={monthly} />
           </div>
 
-          <div className="grid lg:grid-cols-[1fr_1fr] gap-5">
+          <div className="grid lg:grid-cols-2 gap-5">
             <CategoryPieChart data={categoryData} />
+
             <div className="card p-5">
               <div className="text-sm font-medium mb-3">
                 Top habits by completion (30d)
               </div>
               <div className="space-y-3">
-                {sortedByComp.slice(0, 5).map((s) => {
-                  const pct = Math.round((s.completions30d / 30) * 100);
+                {sorted.map((s) => {
+                  const pct = Math.round(
+                    (s.completions30d / 30) * 100
+                  );
+
                   return (
                     <div key={s.habitId}>
-                      <div className="flex items-center justify-between text-sm mb-1">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-lg shrink-0">{s.icon}</span>
-                          <span className="truncate">{s.name}</span>
-                        </div>
+                      <div className="flex justify-between text-sm mb-1">
+                        <span>{s.icon} {s.name}</span>
                         <span className="text-muted text-xs">
                           {s.completions30d}/30 · {pct}%
                         </span>
                       </div>
-                      <div className="h-2 rounded-full overflow-hidden" style={{ background: "var(--chip-bg)" }}>
+                      <div className="h-2 rounded-full overflow-hidden bg-[var(--chip-bg)]">
                         <div
-                          className="h-full rounded-full transition-all"
+                          className="h-full rounded-full"
                           style={{
                             width: `${pct}%`,
                             background: s.color,
@@ -224,14 +278,12 @@ export default function Stats() {
 
           <div className="space-y-2">
             <div className="text-sm font-medium">All habits</div>
-            {stats.perHabit.map((s) => (
+            {stats.map((s) => (
               <HabitStatsCard key={s.habitId} stat={s} />
             ))}
           </div>
         </>
       )}
-
-      <AIChat />
     </div>
   );
 }
